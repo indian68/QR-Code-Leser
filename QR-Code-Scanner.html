@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR-Code Scanner – Massenauswertung</title>
+
+  <!-- jsQR: Pure-JS QR-Code-Decoder -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+
+  <!-- SheetJS (xlsx): Export nach Excel / CSV -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- docx: Export nach DOCX (pure-js) -->
+  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #fff;
+      padding: 22px 32px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 4px 12px rgba(0,0,0,.3);
+    }
+    header .logo { font-size: 2rem; }
+    header h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: .5px; }
+    header p  { font-size: .8rem; opacity: .7; margin-top: 3px; }
+
+    main { max-width: 1100px; margin: 32px auto; padding: 0 20px 60px; }
+
+    /* ── Drop-Zone ── */
+    #drop-zone {
+      border: 3px dashed #0f3460;
+      border-radius: 14px;
+      background: #fff;
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: background .2s, border-color .2s;
+    }
+    #drop-zone:hover, #drop-zone.over {
+      background: #eef4ff;
+      border-color: #1a73e8;
+    }
+    #drop-zone .icon { font-size: 3.5rem; display: block; margin-bottom: 12px; }
+    #drop-zone h2   { font-size: 1.15rem; color: #0f3460; }
+    #drop-zone p    { font-size: .85rem; color: #666; margin-top: 6px; }
+    #file-input { display: none; }
+
+    /* ── Options ── */
+    .options-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      background: #fff;
+      border-radius: 10px;
+      padding: 14px 20px;
+      margin: 18px 0;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    }
+    .options-bar label { font-size: .85rem; color: #333; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .options-bar select, .options-bar input[type=number] {
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: .85rem;
+    }
+
+    /* ── Progress ── */
+    #progress-wrap {
+      display: none;
+      background: #fff;
+      border-radius: 10px;
+      padding: 16px 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    }
+    #progress-label { font-size: .85rem; color: #555; margin-bottom: 8px; }
+    progress {
+      width: 100%; height: 12px;
+      border-radius: 6px;
+      appearance: none;
+    }
+    progress::-webkit-progress-bar   { background: #e0e0e0; border-radius: 6px; }
+    progress::-webkit-progress-value { background: #1a73e8; border-radius: 6px; }
+
+    /* ── Buttons ── */
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: .88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: filter .15s, transform .1s;
+    }
+    .btn:active  { transform: scale(.97); }
+    .btn:hover   { filter: brightness(1.1); }
+    .btn:disabled{ opacity: .45; cursor: not-allowed; }
+    .btn-primary  { background: #1a73e8; color: #fff; }
+    .btn-success  { background: #28a745; color: #fff; }
+    .btn-warning  { background: #f0a500; color: #fff; }
+    .btn-danger   { background: #dc3545; color: #fff; }
+    .btn-secondary{ background: #6c757d; color: #fff; }
+
+    /* ── Table ── */
+    #result-wrap {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 12px rgba(0,0,0,.08);
+      overflow: hidden;
+    }
+    #result-wrap h3 {
+      padding: 16px 20px;
+      background: #f7f9fc;
+      border-bottom: 1px solid #e0e0e0;
+      font-size: 1rem;
+    }
+    .table-scroll { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: .85rem;
+    }
+    thead th {
+      background: #0f3460;
+      color: #fff;
+      padding: 11px 14px;
+      text-align: left;
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) { background: #f7f9fc; }
+    tbody td { padding: 9px 14px; border-bottom: 1px solid #eee; word-break: break-all; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-size: .75rem;
+      font-weight: 700;
+    }
+    .badge-ok   { background: #d4edda; color: #155724; }
+    .badge-fail { background: #f8d7da; color: #721c24; }
+    .badge-warn { background: #fff3cd; color: #856404; }
+
+    .thumb { width: 56px; height: 56px; object-fit: contain; border: 1px solid #ddd; border-radius: 4px; cursor: pointer; }
+    .thumb:hover { box-shadow: 0 0 0 3px #1a73e8; }
+
+    /* ── Stats ── */
+    #stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      flex: 1 1 160px;
+      background: #fff;
+      border-radius: 10px;
+      padding: 14px 18px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.06);
+      text-align: center;
+    }
+    .stat-card .num  { font-size: 2rem; font-weight: 800; }
+    .stat-card .lbl  { font-size: .78rem; color: #888; margin-top: 2px; }
+    .stat-ok   .num  { color: #28a745; }
+    .stat-fail .num  { color: #dc3545; }
+    .stat-total .num { color: #1a73e8; }
+
+    /* ── Modal Lightbox ── */
+    #lightbox {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.7);
+      z-index: 9999;
+      justify-content: center;
+      align-items: center;
+    }
+    #lightbox.show { display: flex; }
+    #lightbox img  { max-width: 90vw; max-height: 85vh; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,.5); }
+    #lightbox-close {
+      position: absolute; top: 20px; right: 28px;
+      color: #fff; font-size: 2.5rem; cursor: pointer; line-height: 1;
+    }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed; bottom: 28px; right: 28px;
+      background: #323232; color: #fff;
+      padding: 12px 22px; border-radius: 8px;
+      font-size: .88rem; box-shadow: 0 4px 16px rgba(0,0,0,.3);
+      opacity: 0; transform: translateY(20px);
+      transition: opacity .3s, transform .3s;
+      pointer-events: none; z-index: 10000;
+    }
+    #toast.show { opacity: 1; transform: translateY(0); }
+
+    @media (max-width: 600px) {
+      header h1 { font-size: 1rem; }
+      .btn { padding: 8px 13px; font-size: .8rem; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <span class="logo">&#x1F4F7;</span>
+  <div>
+    <h1>QR-Code Massen-Scanner</h1>
+    <p>PNG-Dateien einlesen &rarr; QR-Codes erkennen &rarr; Ergebnisse exportieren</p>
+  </div>
+</header>
+
+<main>
+
+  <!-- Drop-Zone -->
+  <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+    <span class="icon">&#x1F5C2;&#xFE0F;</span>
+    <h2>PNG-Dateien hier ablegen oder klicken zum Auswählen</h2>
+    <p>Es können beliebig viele Dateien gleichzeitig ausgewählt werden (Windows-Ordner via Drag &amp; Drop oder Datei-Dialog).</p>
+    <p style="margin-top:8px; color:#1a73e8; font-weight:600;">Auch kleine QR-Codes (2,5 cm × 2,5 cm) werden automatisch erkannt.</p>
+  </div>
+  <input type="file" id="file-input" multiple accept="image/png,image/jpeg,image/gif,image/webp,image/*" />
+
+  <!-- Options -->
+  <div class="options-bar">
+    <label>
+      &#x1F50D; Upscale-Faktor:
+      <select id="sel-scale">
+        <option value="1">1× (Original)</option>
+        <option value="2" selected>2× (empfohlen für kleine QR)</option>
+        <option value="3">3× (sehr kleine QR)</option>
+        <option value="4">4× (Maximum)</option>
+      </select>
+    </label>
+    <label>
+      &#x1F504; Mehrfach-Scan-Versuche:
+      <input type="number" id="inp-tries" min="1" max="8" value="4" style="width:60px" />
+    </label>
+    <label>
+      <input type="checkbox" id="chk-invert" checked /> Invertierung testen
+    </label>
+    <label>
+      <input type="checkbox" id="chk-rotate" checked /> Rotationen testen (90°/180°/270°)
+    </label>
+  </div>
+
+  <!-- Progress -->
+  <div id="progress-wrap">
+    <div id="progress-label">Warte…</div>
+    <progress id="progress-bar" value="0" max="100"></progress>
+  </div>
+
+  <!-- Stats -->
+  <div id="stats" style="display:none">
+    <div class="stat-card stat-total"><div class="num" id="st-total">0</div><div class="lbl">Dateien gesamt</div></div>
+    <div class="stat-card stat-ok">   <div class="num" id="st-ok">0</div>   <div class="lbl">QR erkannt</div></div>
+    <div class="stat-card stat-fail"> <div class="num" id="st-fail">0</div> <div class="lbl">Nicht erkannt</div></div>
+  </div>
+
+  <!-- Action buttons -->
+  <div class="btn-row" id="btn-row" style="display:none">
+    <button class="btn btn-success" id="btn-csv"  onclick="exportCSV()">&#x1F4BE; CSV exportieren</button>
+    <button class="btn btn-primary" id="btn-xlsx" onclick="exportXLSX()">&#x1F4C8; Excel (.xlsx) exportieren</button>
+    <button class="btn btn-warning" id="btn-docx" onclick="exportDOCX()">&#x1F4C4; Word (.docx) exportieren</button>
+    <button class="btn btn-danger"  id="btn-clear" onclick="clearAll()">&#x1F5D1;&#xFE0F; Zurücksetzen</button>
+  </div>
+
+  <!-- Result Table -->
+  <div id="result-wrap" style="display:none">
+    <h3>&#x1F4CB; Ergebnisse</h3>
+    <div class="table-scroll">
+      <table id="result-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Vorschau</th>
+            <th>Dateiname</th>
+            <th>Status</th>
+            <th>QR-Inhalt / Zieladresse</th>
+          </tr>
+        </thead>
+        <tbody id="result-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<!-- Lightbox -->
+<div id="lightbox" onclick="closeLightbox()">
+  <span id="lightbox-close" onclick="closeLightbox()">&times;</span>
+  <img id="lightbox-img" src="" alt="Vorschau" onclick="event.stopPropagation()" />
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  Globals
+// ═══════════════════════════════════════════════════════
+const results = [];   // [{filename, url, status, qrData}]
+
+// ═══════════════════════════════════════════════════════
+//  Drag & Drop
+// ═══════════════════════════════════════════════════════
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('dragover',  e => { e.preventDefault(); dz.classList.add('over'); });
+dz.addEventListener('dragleave', ()  => dz.classList.remove('over'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('over');
+  handleFiles([...e.dataTransfer.files]);
+});
+document.getElementById('file-input').addEventListener('change', e => {
+  handleFiles([...e.target.files]);
+});
+
+// ═══════════════════════════════════════════════════════
+//  Main processing pipeline
+// ═══════════════════════════════════════════════════════
+async function handleFiles(files) {
+  const imgFiles = files.filter(f => f.type.startsWith('image/') || f.name.match(/\.(png|jpg|jpeg|gif|bmp|webp|tiff?)$/i));
+  if (!imgFiles.length) { toast('Keine Bilddateien gefunden!', 3000); return; }
+
+  // Reset previous run
+  results.length = 0;
+  document.getElementById('result-tbody').innerHTML = '';
+  document.getElementById('stats').style.display = 'none';
+  document.getElementById('btn-row').style.display = 'none';
+  document.getElementById('result-wrap').style.display = 'none';
+
+  const progressWrap  = document.getElementById('progress-wrap');
+  const progressBar   = document.getElementById('progress-bar');
+  const progressLabel = document.getElementById('progress-label');
+  progressWrap.style.display = 'block';
+  progressBar.value = 0;
+  progressBar.max   = imgFiles.length;
+
+  const scale     = parseInt(document.getElementById('sel-scale').value);
+  const maxTries  = parseInt(document.getElementById('inp-tries').value);
+  const doInvert  = document.getElementById('chk-invert').checked;
+  const doRotate  = document.getElementById('chk-rotate').checked;
+
+  for (let i = 0; i < imgFiles.length; i++) {
+    const file = imgFiles[i];
+    progressLabel.textContent = `Verarbeite ${i + 1} / ${imgFiles.length}: ${file.name}`;
+    progressBar.value = i;
+
+    try {
+      const result = await processImage(file, scale, maxTries, doInvert, doRotate);
+      results.push(result);
+      appendRow(result, results.length);
+    } catch(err) {
+      results.push({ filename: file.name, url: null, status: 'error', qrData: 'Fehler: ' + err.message });
+      appendRow(results[results.length-1], results.length);
+    }
+
+    // Yield to browser to keep UI responsive
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  progressBar.value = imgFiles.length;
+  progressLabel.textContent = `Fertig! ${imgFiles.length} Dateien verarbeitet.`;
+
+  updateStats();
+  document.getElementById('stats').style.display  = 'flex';
+  document.getElementById('btn-row').style.display = 'flex';
+  document.getElementById('result-wrap').style.display = 'block';
+  toast(`✔ ${imgFiles.length} Dateien verarbeitet.`);
+}
+
+// ═══════════════════════════════════════════════════════
+//  processImage: tries multiple strategies for small QR
+// ═══════════════════════════════════════════════════════
+async function processImage(file, maxScale, maxTries, doInvert, doRotate) {
+  const url = URL.createObjectURL(file);
+  const bitmap = await createImageBitmap(await file.arrayBuffer().then(b => new Blob([b], {type: file.type})));
+
+  // Strategy list: scale factor + options
+  const strategies = buildStrategies(maxScale, doInvert, doRotate, maxTries);
+
+  for (const strat of strategies) {
+    const imgData = await renderToImageData(bitmap, strat.scale, strat.rotate, strat.invert, strat.contrast);
+    const code = jsQR(imgData.data, imgData.width, imgData.height, {
+      inversionAttempts: strat.invert ? 'onlyInvert' : 'dontInvert'
+    });
+    if (code) {
+      return { filename: file.name, url, status: 'ok', qrData: code.data };
+    }
+  }
+
+  // Always try default jsQR with inversionAttempts = 'attemptBoth' at each scale
+  for (let s = 1; s <= maxScale; s++) {
+    const imgData = await renderToImageData(bitmap, s, 0, false, 1.0);
+    const code = jsQR(imgData.data, imgData.width, imgData.height, {
+      inversionAttempts: 'attemptBoth'
+    });
+    if (code) return { filename: file.name, url, status: 'ok', qrData: code.data };
+  }
+
+  return { filename: file.name, url, status: 'notfound', qrData: 'Kein QR-Code erkannt' };
+}
+
+function buildStrategies(maxScale, doInvert, doRotate, maxTries) {
+  const strategies = [];
+  const scales   = [1, 2, 3, 4].slice(0, maxScale);
+  const rotations = doRotate ? [0, 90, 180, 270] : [0];
+  const inverts   = doInvert ? [false, true] : [false];
+  const contrasts = [1.0, 1.5, 2.0];
+
+  for (const scale of scales)
+  for (const rotate of rotations)
+  for (const invert of inverts)
+  for (const contrast of contrasts) {
+    strategies.push({ scale, rotate, invert, contrast });
+    if (strategies.length >= maxTries * 8) return strategies;
+  }
+  return strategies;
+}
+
+async function renderToImageData(bitmap, scale, rotateDeg, invert, contrast) {
+  const offW = Math.round(bitmap.width  * scale);
+  const offH = Math.round(bitmap.height * scale);
+
+  const canvas = new OffscreenCanvas(offW, offH);
+  const ctx    = canvas.getContext('2d');
+
+  // Clear
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, offW, offH);
+
+  // Apply rotation around center
+  if (rotateDeg !== 0) {
+    const rad = rotateDeg * Math.PI / 180;
+    ctx.translate(offW / 2, offH / 2);
+    ctx.rotate(rad);
+    ctx.drawImage(bitmap, -offW / 2, -offH / 2, offW, offH);
+    ctx.rotate(-rad);
+    ctx.translate(-offW / 2, -offH / 2);
+  } else {
+    ctx.drawImage(bitmap, 0, 0, offW, offH);
+  }
+
+  // Apply contrast/brightness filter to help with small QR codes
+  if (contrast !== 1.0) {
+    ctx.filter = `contrast(${contrast * 100}%) brightness(110%)`;
+    const tmp = await createImageBitmap(canvas);
+    ctx.clearRect(0, 0, offW, offH);
+    ctx.filter = 'none';
+    ctx.drawImage(tmp, 0, 0);
+  }
+
+  const imgData = ctx.getImageData(0, 0, offW, offH);
+
+  if (invert) {
+    for (let i = 0; i < imgData.data.length; i += 4) {
+      imgData.data[i]     = 255 - imgData.data[i];
+      imgData.data[i + 1] = 255 - imgData.data[i + 1];
+      imgData.data[i + 2] = 255 - imgData.data[i + 2];
+    }
+  }
+
+  return imgData;
+}
+
+// ═══════════════════════════════════════════════════════
+//  UI helpers
+// ═══════════════════════════════════════════════════════
+function appendRow(r, idx) {
+  const tbody = document.getElementById('result-tbody');
+  const tr = document.createElement('tr');
+
+  const badgeClass = r.status === 'ok' ? 'badge-ok' : r.status === 'error' ? 'badge-fail' : 'badge-warn';
+  const badgeText  = r.status === 'ok' ? '✔ Erkannt' : r.status === 'error' ? '✖ Fehler' : '⚠ Nicht erkannt';
+
+  const thumbHtml = r.url
+    ? `<img class="thumb" src="${r.url}" alt="thumb" onclick="openLightbox('${r.url}')" title="Klicken zum Vergrößern" />`
+    : '<span style="color:#aaa">–</span>';
+
+  const qrDisplay = r.status === 'ok'
+    ? (r.qrData.startsWith('http') ? `<a href="${escHtml(r.qrData)}" target="_blank" rel="noopener">${escHtml(r.qrData)}</a>` : escHtml(r.qrData))
+    : `<span style="color:#999">${escHtml(r.qrData)}</span>`;
+
+  tr.innerHTML = `
+    <td>${idx}</td>
+    <td>${thumbHtml}</td>
+    <td>${escHtml(r.filename)}</td>
+    <td><span class="badge ${badgeClass}">${badgeText}</span></td>
+    <td>${qrDisplay}</td>
+  `;
+  tbody.appendChild(tr);
+}
+
+function updateStats() {
+  const ok   = results.filter(r => r.status === 'ok').length;
+  const fail = results.filter(r => r.status !== 'ok').length;
+  document.getElementById('st-total').textContent = results.length;
+  document.getElementById('st-ok').textContent    = ok;
+  document.getElementById('st-fail').textContent  = fail;
+}
+
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function clearAll() {
+  results.length = 0;
+  document.getElementById('result-tbody').innerHTML = '';
+  document.getElementById('stats').style.display = 'none';
+  document.getElementById('btn-row').style.display = 'none';
+  document.getElementById('result-wrap').style.display = 'none';
+  document.getElementById('progress-wrap').style.display = 'none';
+  document.getElementById('file-input').value = '';
+  toast('Zurückgesetzt.');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Lightbox
+// ═══════════════════════════════════════════════════════
+function openLightbox(src) {
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('show');
+}
+function closeLightbox() {
+  document.getElementById('lightbox').classList.remove('show');
+  document.getElementById('lightbox-img').src = '';
+}
+
+// ═══════════════════════════════════════════════════════
+//  Toast
+// ═══════════════════════════════════════════════════════
+let toastTimer;
+function toast(msg, ms = 3500) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+// ═══════════════════════════════════════════════════════
+//  Export: CSV (native, no library needed)
+// ═══════════════════════════════════════════════════════
+function exportCSV() {
+  if (!results.length) { toast('Keine Daten vorhanden.'); return; }
+
+  const header = ['Nr.', 'Dateiname', 'Status', 'QR-Inhalt / Zieladresse'];
+  const rows   = results.map((r, i) => [
+    i + 1,
+    r.filename,
+    r.status === 'ok' ? 'Erkannt' : r.status === 'error' ? 'Fehler' : 'Nicht erkannt',
+    r.qrData
+  ]);
+
+  const csvContent = [header, ...rows]
+    .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(';'))
+    .join('\r\n');
+
+  // BOM for correct UTF-8 in Excel
+  const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, 'QR-Ergebnisse.csv');
+  toast('CSV gespeichert.');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Export: Excel (.xlsx)
+// ═══════════════════════════════════════════════════════
+function exportXLSX() {
+  if (!results.length) { toast('Keine Daten vorhanden.'); return; }
+  if (typeof XLSX === 'undefined') { toast('SheetJS nicht geladen – bitte Internet-Verbindung prüfen.'); return; }
+
+  const header = ['Nr.', 'Dateiname', 'Status', 'QR-Inhalt / Zieladresse'];
+  const rows   = results.map((r, i) => [
+    i + 1,
+    r.filename,
+    r.status === 'ok' ? 'Erkannt' : r.status === 'error' ? 'Fehler' : 'Nicht erkannt',
+    r.qrData
+  ]);
+
+  const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+
+  // Spaltenbreiten
+  ws['!cols'] = [
+    { wch: 5 },
+    { wch: 40 },
+    { wch: 15 },
+    { wch: 80 }
+  ];
+
+  // Header-Zellen fett / Farbe
+  const range = XLSX.utils.decode_range(ws['!ref']);
+  for (let C = range.s.c; C <= range.e.c; C++) {
+    const addr = XLSX.utils.encode_cell({ r: 0, c: C });
+    if (!ws[addr]) continue;
+    ws[addr].s = {
+      font:    { bold: true, color: { rgb: 'FFFFFF' } },
+      fill:    { fgColor: { rgb: '0F3460' } },
+      alignment: { horizontal: 'center' }
+    };
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'QR-Ergebnisse');
+  XLSX.writeFile(wb, 'QR-Ergebnisse.xlsx');
+  toast('Excel-Datei gespeichert.');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Export: DOCX
+// ═══════════════════════════════════════════════════════
+async function exportDOCX() {
+  if (!results.length) { toast('Keine Daten vorhanden.'); return; }
+  if (typeof docx === 'undefined') { toast('docx-Bibliothek nicht geladen – bitte Internet-Verbindung prüfen.'); return; }
+
+  const { Document, Packer, Paragraph, Table, TableRow, TableCell,
+          TextRun, WidthType, AlignmentType, HeadingLevel,
+          ShadingType, BorderStyle } = docx;
+
+  const now = new Date().toLocaleString('de-DE');
+
+  // Header row
+  const makeHeaderCell = text => new TableCell({
+    shading: { type: ShadingType.SOLID, color: '0F3460' },
+    children: [new Paragraph({
+      alignment: AlignmentType.CENTER,
+      children: [new TextRun({ text, bold: true, color: 'FFFFFF', size: 20 })]
+    })],
+    width: { size: 0, type: WidthType.AUTO }
+  });
+
+  const makeCell = (text, isLink = false) => new TableCell({
+    children: [new Paragraph({
+      children: [new TextRun({ text: String(text), color: isLink ? '1A73E8' : '1A1A2E', size: 18 })]
+    })]
+  });
+
+  const headerRow = new TableRow({
+    children: [
+      makeHeaderCell('Nr.'),
+      makeHeaderCell('Dateiname'),
+      makeHeaderCell('Status'),
+      makeHeaderCell('QR-Inhalt / Zieladresse'),
+    ]
+  });
+
+  const dataRows = results.map((r, i) => new TableRow({
+    children: [
+      makeCell(i + 1),
+      makeCell(r.filename),
+      makeCell(r.status === 'ok' ? 'Erkannt' : r.status === 'error' ? 'Fehler' : 'Nicht erkannt'),
+      makeCell(r.qrData, r.status === 'ok' && r.qrData.startsWith('http'))
+    ]
+  }));
+
+  const table = new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [headerRow, ...dataRows]
+  });
+
+  const doc = new Document({
+    sections: [{
+      children: [
+        new Paragraph({
+          text: 'QR-Code Scan-Ergebnisse',
+          heading: HeadingLevel.HEADING_1
+        }),
+        new Paragraph({
+          children: [new TextRun({ text: `Erstellt: ${now} | Dateien: ${results.length} | Erkannt: ${results.filter(r=>r.status==='ok').length}`, size: 18, color: '666666' })]
+        }),
+        new Paragraph({ text: '' }),
+        table
+      ]
+    }]
+  });
+
+  const blob = await Packer.toBlob(doc);
+  downloadBlob(blob, 'QR-Ergebnisse.docx');
+  toast('Word-Datei gespeichert.');
+}
+
+// ═══════════════════════════════════════════════════════
+//  Helper: Blob-Download
+// ═══════════════════════════════════════════════════════
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
+}
+</script>
+</body>
+</html>
